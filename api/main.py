@@ -14,6 +14,7 @@ POST /services/clean-data         — call data-cleaning service directly
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException
@@ -39,6 +40,7 @@ builder = BuilderAgent()
 seller = SellerAgent()
 buyer = BuyerAgent()
 finance = FinanceAgent()
+growth_history: List[dict] = []
 
 
 # ── Lifespan: seed initial services on startup ────────────────────────────────
@@ -46,6 +48,7 @@ finance = FinanceAgent()
 async def lifespan(app: FastAPI):
     logger.info("AgentFactory starting up — seeding initial services…")
     _run_agent_loop()
+    _record_growth_snapshot("startup_seed")
     yield
     logger.info("AgentFactory shutting down.")
 
@@ -86,6 +89,11 @@ class CleanDataRequest(BaseModel):
     data: Any
 
 
+class GrowthDemoRequest(BaseModel):
+    cycles: int = 5
+    label: str = "judge_demo"
+
+
 # ── Helper ────────────────────────────────────────────────────────────────────
 
 def _run_agent_loop() -> dict:
@@ -115,7 +123,71 @@ def _run_agent_loop() -> dict:
     }
 
 
+def _get_growth_metrics() -> dict:
+    """Compute economy growth metrics for demo/reporting purposes."""
+    services = db.list_services()
+    active_services = [service for service in services if service.active]
+
+    total_revenue = sum(service.revenue for service in services)
+    total_cost = sum(service.cost for service in services)
+    total_roi = total_revenue - total_cost
+    total_usage = sum(service.usage_count for service in services)
+    total_transactions = db.total_transactions()
+
+    top_service = None
+    if services:
+        top = max(services, key=lambda service: service.revenue)
+        top_service = {
+            "id": top.id,
+            "name": top.name,
+            "revenue": round(top.revenue, 4),
+            "usage_count": top.usage_count,
+        }
+
+    # Simple, explainable index for demo storytelling.
+    growth_index = round(
+        (len(active_services) * 10.0)
+        + (total_transactions * 2.0)
+        + (total_revenue * 100.0),
+        2,
+    )
+
+    return {
+        "total_services": len(services),
+        "active_services": len(active_services),
+        "total_transactions": total_transactions,
+        "total_usage": total_usage,
+        "total_revenue": round(total_revenue, 4),
+        "total_cost": round(total_cost, 4),
+        "total_roi": round(total_roi, 4),
+        "growth_index": growth_index,
+        "top_service": top_service,
+    }
+
+
+def _record_growth_snapshot(label: str) -> dict:
+    """Record a point-in-time snapshot of the economy."""
+    snapshot = {
+        "label": label,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        **_get_growth_metrics(),
+    }
+    growth_history.append(snapshot)
+    return snapshot
+
+
 # ── Routes ────────────────────────────────────────────────────────────────────
+
+@app.get("/", summary="API root")
+def root():
+    """Return a friendly root response for base URL checks."""
+    return {
+        "name": "AgentFactory API",
+        "status": "ok",
+        "docs": "/docs",
+        "health": "/health",
+    }
+
 
 @app.get("/services", summary="List all available services")
 def list_services():
@@ -129,7 +201,8 @@ def buy_service(req: BuyServiceRequest):
     """Simulate an agent purchasing a service."""
     txn = seller.handle_purchase(req.service_id, req.buyer_id)
     if txn is None:
-        raise HTTPException(status_code=404, detail="Service not found or inactive.")
+        raise HTTPException(
+            status_code=404, detail="Service not found or inactive.")
     return {"transaction": txn.to_dict()}
 
 
@@ -144,7 +217,72 @@ def get_economy():
 def run_agents():
     """Execute one full agent loop: analyse → build → sell → buy → finance."""
     result = _run_agent_loop()
-    return result
+    snapshot = _record_growth_snapshot("manual_cycle")
+    return {"result": result, "snapshot": snapshot}
+
+
+@app.post("/run-growth-demo", summary="Run multi-cycle autonomous growth demo")
+def run_growth_demo(req: GrowthDemoRequest):
+    """Run multiple autonomous cycles and return before/after growth deltas."""
+    if req.cycles < 1 or req.cycles > 50:
+        raise HTTPException(
+            status_code=400, detail="'cycles' must be between 1 and 50.")
+
+    before = _get_growth_metrics()
+    cycle_summaries = []
+
+    for cycle_number in range(1, req.cycles + 1):
+        result = _run_agent_loop()
+        snapshot = _record_growth_snapshot(f"{req.label}_cycle_{cycle_number}")
+        cycle_summaries.append(
+            {
+                "cycle": cycle_number,
+                "built_services": result["builder"]["count"],
+                "purchases": result["buyer"]["count"],
+                "total_transactions": snapshot["total_transactions"],
+                "total_revenue": snapshot["total_revenue"],
+                "growth_index": snapshot["growth_index"],
+            }
+        )
+
+    after = _get_growth_metrics()
+    delta = {
+        "services_added": after["total_services"] - before["total_services"],
+        "transactions_added": after["total_transactions"] - before["total_transactions"],
+        "usage_added": after["total_usage"] - before["total_usage"],
+        "revenue_added": round(after["total_revenue"] - before["total_revenue"], 4),
+        "roi_change": round(after["total_roi"] - before["total_roi"], 4),
+        "growth_index_change": round(after["growth_index"] - before["growth_index"], 2),
+    }
+
+    return {
+        "label": req.label,
+        "cycles": req.cycles,
+        "before": before,
+        "after": after,
+        "delta": delta,
+        "cycle_summaries": cycle_summaries,
+    }
+
+
+@app.get("/economy/growth", summary="Get current growth metrics")
+def get_growth_metrics():
+    """Return current economy growth metrics and latest snapshot."""
+    latest = growth_history[-1] if growth_history else None
+    return {
+        "metrics": _get_growth_metrics(),
+        "history_points": len(growth_history),
+        "latest_snapshot": latest,
+    }
+
+
+@app.get("/economy/history", summary="Get growth history snapshots")
+def get_growth_history(limit: int = 20):
+    """Return recent growth snapshots for trend visualization."""
+    if limit < 1 or limit > 200:
+        raise HTTPException(
+            status_code=400, detail="'limit' must be between 1 and 200.")
+    return {"history": growth_history[-limit:], "count": min(limit, len(growth_history))}
 
 
 # ── Direct service endpoints ──────────────────────────────────────────────────
@@ -153,7 +291,8 @@ def run_agents():
 def api_generate_keywords(req: KeywordRequest):
     """Generate marketing keywords for the given text."""
     if not req.text.strip():
-        raise HTTPException(status_code=400, detail="'text' must not be empty.")
+        raise HTTPException(
+            status_code=400, detail="'text' must not be empty.")
     keywords = generate_keywords(req.text)
     return {"keywords": keywords}
 
@@ -162,7 +301,8 @@ def api_generate_keywords(req: KeywordRequest):
 def api_summarize(req: SummarizeRequest):
     """Summarize the provided text."""
     if not req.text.strip():
-        raise HTTPException(status_code=400, detail="'text' must not be empty.")
+        raise HTTPException(
+            status_code=400, detail="'text' must not be empty.")
     result = summarize(req.text, max_sentences=req.max_sentences)
     return {"summary": result}
 

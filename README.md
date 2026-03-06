@@ -75,16 +75,19 @@ The server starts at `http://localhost:8000`. On startup it automatically runs o
 ### 4. Simulate the economy
 
 **Trigger an agent loop:**
+
 ```bash
 curl -X POST http://localhost:8000/run-agents
 ```
 
 **List available services:**
+
 ```bash
 curl http://localhost:8000/services
 ```
 
 **Buy a service:**
+
 ```bash
 curl -X POST http://localhost:8000/buy-service \
   -H "Content-Type: application/json" \
@@ -92,11 +95,24 @@ curl -X POST http://localhost:8000/buy-service \
 ```
 
 **Check economy metrics:**
+
 ```bash
 curl http://localhost:8000/economy
 ```
 
+**Run judge-ready autonomous growth demo (multi-cycle):**
+
+```bash
+curl -X POST http://localhost:8000/run-growth-demo \
+  -H "Content-Type: application/json" \
+  -d '{"cycles": 6, "label": "judge_live"}'
+
+curl http://localhost:8000/economy/growth
+curl "http://localhost:8000/economy/history?limit=10"
+```
+
 **Call a service directly:**
+
 ```bash
 # Keyword generation
 curl -X POST http://localhost:8000/services/generate-keywords \
@@ -132,15 +148,18 @@ docker run -p 8000:8000 \
 
 ## API Reference
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/services` | List all active services |
-| POST | `/buy-service` | Purchase a service (agent simulation) |
-| GET | `/economy` | Economy-wide metrics |
-| POST | `/run-agents` | Trigger full autonomous agent loop |
-| POST | `/services/generate-keywords` | Generate keywords from text |
-| POST | `/services/summarize` | Summarize long text |
-| POST | `/services/clean-data` | Clean/normalize JSON data |
+| Method | Path                          | Description                                    |
+| ------ | ----------------------------- | ---------------------------------------------- |
+| GET    | `/services`                   | List all active services                       |
+| POST   | `/buy-service`                | Purchase a service (agent simulation)          |
+| GET    | `/economy`                    | Economy-wide metrics                           |
+| POST   | `/run-agents`                 | Trigger full autonomous agent loop             |
+| POST   | `/run-growth-demo`            | Run multi-cycle autonomous growth simulation   |
+| GET    | `/economy/growth`             | Current growth metrics + latest snapshot       |
+| GET    | `/economy/history`            | Historical growth snapshots for trend analysis |
+| POST   | `/services/generate-keywords` | Generate keywords from text                    |
+| POST   | `/services/summarize`         | Summarize long text                            |
+| POST   | `/services/clean-data`        | Clean/normalize JSON data                      |
 
 Interactive docs available at `http://localhost:8000/docs`.
 
@@ -169,3 +188,27 @@ When `NEVERMINED_API_KEY` is not set the system runs in **mock mode**: service r
 `ROI = revenue − cost`
 
 If a service has negative ROI for **3 consecutive** finance cycles, the FinanceAgent automatically deactivates it.
+
+## Judge-Ready Demo Flow (60 seconds)
+
+1. Show baseline:
+
+```bash
+curl http://localhost:8000/economy/growth
+```
+
+2. Run autonomous multi-cycle growth:
+
+```bash
+curl -X POST http://localhost:8000/run-growth-demo \
+  -H "Content-Type: application/json" \
+  -d '{"cycles": 8, "label": "final_pitch"}'
+```
+
+3. Show measurable expansion over time:
+
+```bash
+curl "http://localhost:8000/economy/history?limit=8"
+```
+
+Narrative: the agent economy identifies opportunities, deploys services, executes transactions, adapts prices, and compounds growth autonomously across cycles.
